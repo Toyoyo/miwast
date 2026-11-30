@@ -3000,6 +3000,17 @@ static int jumps_ok(const u16 *c)
     return 1;
 }
 
+/* A buffer kept until exit, straight from TOS. Through malloc, libcmini
+ * gives each of the big ones a hunk of its own rounded up to 8KB: ~25KB
+ * lost over these, and on a 2MB STE the arena is within a few KB of
+ * vm_load's minimum (a menu added to the script left it short). Taken
+ * once, before the arena, never freed: no hole is left behind. Never
+ * pass one to free(), which wants libcmini's header in front of it. */
+static void *keep(u32 n)
+{
+    return (void *)Malloc((long)((n + 3) & ~3UL));
+}
+
 int vm_load(void)
 {
     u32 size, free_now, pc;
@@ -3036,13 +3047,13 @@ int vm_load(void)
     for (n = 0; n < (int)g_nvar; n++)
         if (!(VAR_ENT(n)[4] & MWB_VAR_PERSISTENT))
             g_rbvar[g_nrb++] = (u16)n;
-    g_log = malloc(LOG_MAX * sizeof(logent));
-    g_logvar = malloc(LOG_MAX * (u32)g_nrb * sizeof(val) + 1);
+    g_log = keep(LOG_MAX * sizeof(logent));
+    g_logvar = keep(LOG_MAX * (u32)g_nrb * sizeof(val) + 1);
     if (!g_log || !g_logvar)
         return 0;
 
     /* One language's text at a time, in a buffer that holds either. */
-    g_text = malloc((u32)pak_max_size("TEXT_"));
+    g_text = keep((u32)pak_max_size("TEXT_"));
     if (!g_text)
         return 0;
 
@@ -3067,7 +3078,7 @@ int vm_load(void)
     g_capkey += 2 + n / KEY_EVERY;
     if (pc != g_code_words)
         return 0;
-    g_cp = malloc((u32)n * sizeof(*g_cp) + 2);
+    g_cp = keep((u32)n * sizeof(*g_cp) + 2);
     if (!g_cp)
         return 0;
     for (g_ncp = 0, pc = 0; pc < g_code_words; pc += g_cmd_words[g_code[pc]])
@@ -3076,16 +3087,16 @@ int vm_load(void)
     /* The keyframes' table, now: taken after the sprite budget it would
      * come out of the reserve the menus need (27KB with the rhythm menus,
      * which left the save screen no 32KB hunk for its page of slots). */
-    g_key = malloc((u32)g_capkey * sizeof(keyframe) + 1);
+    g_key = keep((u32)g_capkey * sizeof(keyframe) + 1);
     if (!g_key)
         return 0;
 
     /* What a save is good for: any build with these checkpoints (mwb.h). */
     g_script_sig = be32(g_mwb + 44);
 
-    g_stage = malloc(STAGE_BYTES);
-    g_bgbuf = malloc(STAGE_BYTES);
-    g_diff = malloc(STAGE_BYTES);
+    g_stage = keep(STAGE_BYTES);
+    g_bgbuf = keep(STAGE_BYTES);
+    g_diff = keep(STAGE_BYTES);
     g_spr = calloc(g_nimg, sizeof(*g_spr));
     g_spr_used = calloc(g_nimg, sizeof(*g_spr_used));
     g_order = calloc(g_nimg, sizeof(*g_order));

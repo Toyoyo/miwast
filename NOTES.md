@@ -398,6 +398,19 @@ Things that bit, and stay fixed:
   neither drawn nor kept. Test: `SPRBUDGET=130000 STOPAT=47920`, Space
   through the roll and the end card: `no room for S061.MSP` with the old
   pinning, clean with the new.
+- **A menu added to the script did not load on 2MB** (2026-11-30, the
+  user's test): `cannot load the script`. The sprite room with M00 was
+  34,216 against vm_load's 32,000 minimum, and libcmini's heap grows by
+  hunks doubling from 8KB to 32KB: the menu's variable and keyframes
+  crossed a hunk and cost 32.6KB. Now `__mallocChunkSize(8192)` (main.c;
+  libcmini rounds every hunk to 8KB anyway) and vm_load's long-lived
+  buffers -- stage, backdrop, diff, text, keyframes, checkpoints,
+  rollback log -- come straight from TOS (`keep()`), not each in an
+  8KB-rounded hunk of its own; never `free()` one. With the menu, 2MB
+  from AUTO: free at load 1,385,858 → 1,440,814, room with M00 56,572;
+  the game menu opens with 55,810 free (was 64,002: what is malloc'd
+  after vm_load no longer lands in old hunks' leftovers); a save made,
+  the rhythm game with M00 played.
 
 ### Blitter
 
@@ -777,3 +790,12 @@ the .rpyc is not used).
   Where the other ~60KB went is not known: the program is ~70KB, the rhythm
   port's share of everything ~30KB.
 - Not done: the judgement's fade, the help screen (screens.rpy:1828).
+
+## Next
+
+1. Credits art needs hand work at 420px wide; the roll could redraw only its
+   column band if 1–2px steps show.
+2. Up during a held Ctrl is queued until release (Ren'Py would act at once).
+3. Not done: history, preferences, the main menu (the game starts straight in).
+4. Hinata: the branching is done (steps 1–3, "Branching"); what stops it is
+   the rest of the port listed there under "Hinata probe".

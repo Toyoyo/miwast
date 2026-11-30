@@ -161,8 +161,18 @@ int wait_input(u32 ms, int flags)
     }
 }
 
+/* libcmini (malloc.c): how much its heap takes from TOS when it runs out. */
+void __mallocChunkSize(size_t siz);
+
 int main(void)
 {
+    /* The heap grows by hunks that double from 8KB to 32KB, so a few
+     * hundred bytes more of tables could cost the sprites and the tune
+     * 32KB: a menu added to the script left 2MB short (vm_load's minimum
+     * room for sprites with the longest tune). 8KB, the size libcmini
+     * rounds every hunk up to anyway; a bigger request gets its own. */
+    __mallocChunkSize(8192);
+
     /* Where the program's text starts, to read a crash PC against the
      * linker map (build/MIWA.map). */
     trace("main: text at %p", (void *)_base->p_tbase);
