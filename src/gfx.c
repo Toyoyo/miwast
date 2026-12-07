@@ -87,7 +87,7 @@ static void linea_show_mouse(void)
  * The pointer is drawn as the VDI drew it: by the VBL, into the screen
  * being shown, putting back what was under it before each move. Whoever
  * draws into the shown screen or flips hides it first (menu.c). */
-extern volatile s16 ms_x, ms_y, ms_bt;      /* mouse.s */
+extern volatile s16 ms_x, ms_y, ms_bt, ms_hit;     /* mouse.s */
 extern void (*ms_old)(void *);
 void ms_handler(void *);
 
@@ -218,6 +218,7 @@ static void mouse_init(void)
         ms_y = 200;
     }
     ms_bt = 0;
+    ms_hit = 0;
     g_kbdvecs = Kbdvbase();
     ms_old = g_kbdvecs->mousevec;
     g_kbdvecs->mousevec = ms_handler;
@@ -302,6 +303,19 @@ void gfx_shutdown(void)
 int gfx_mouse_buttons(void)
 {
     return ms_bt;
+}
+
+/* The buttons that went down since the last call, as gfx_mouse_buttons
+ * has them, even if they are up again. The IKBD's interrupt, which sets
+ * them, is the MFP's: level 6, held off while they are taken. */
+int gfx_mouse_presses(void)
+{
+    u16 sr = ipl_raise(6);
+    int p = ms_hit;
+
+    ms_hit = 0;
+    ipl_restore(sr);
+    return p;
 }
 
 void gfx_mouse_pos(int *x, int *y)
@@ -823,10 +837,11 @@ void gfx_box(u8 *scr, int x0, int y0, int x1, int y1)
  * a 4x4 Bayer matrix: a plain majority vote turned every mid-grey of the
  * Atkinson-dithered backdrops black.
  *
- * It is made as the game menu opens, and counting nibble by nibble took
- * 225ms of the menu's 250 (Hatari, 2MB STE). A byte's two counts come from
- * one table here, the high nibble's in the high byte, so a block's four
- * rows add up in one u16 each. The table is on the stack for the call. */
+ * It is made as the game menu opens: ~0.5s at 8MHz (Hatari, STE), and
+ * counting nibble by nibble took 2.4 times as long. A byte's two counts
+ * come from one table here, the high nibble's in the high byte, so a
+ * block's four rows add up in one u16 each. The table is on the stack for
+ * the call. */
 void gfx_thumb(const u8 *stage, u8 *out)
 {
     static const u8 bits[16] = { 0, 1, 1, 2, 1, 2, 2, 3,

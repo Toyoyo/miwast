@@ -561,8 +561,11 @@ A save is the checkpoint at or before the position, the rollback limit, the
 date, the preview text (line or chapter) and a 160x90 thumbnail (each 4x4
 block's grey re-dithered through a 4x4 Bayer — a majority vote made the
 backdrops black; made after the game menu is up, from the frame the flip
-left in the back screen, with a nibble-count table on the stack: Esc to the
-menu went from ~250ms to ~25ms, 2026-12-07), and beside it in `MIWAnn.LOG` the rollback log, future
+left in the back screen, with a nibble-count table on the stack: at 8MHz,
+Esc to the menu went from ~1.3s to ~0.1s, the thumbnail then taking ~0.5s
+with the menu up -- a click in it is kept by the mouse interrupt (`ms_hit`,
+mouse.s), not lost; 2026-12-07. Times taken with FAST=1 are a 32MHz CPU's,
+4-5x short), and beside it in `MIWAnn.LOG` the rollback log, future
 included ("Branching", step 3). Load = the log back, `replay_to` its last
 entry, limit restored. `MIWA.SAV`: header with the script's save signature, made by `mwc` from
 the checkpoints alone (each one's kind, a say's French speaker and text):

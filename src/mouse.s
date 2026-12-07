@@ -12,11 +12,16 @@
 ; header $F8-$FB (bit 1 the left button, bit 0 the right), then dx and dy,
 ; signed bytes. ms_bt is bit 0 left, bit 1 right, as Line-A's MOUSE_BT was;
 ; ms_x, ms_y stay on the screen, 640x400.
+;
+; ms_hit has a bit set for each button that went down, until gfx.c clears
+; it: a click made while the program is busy, not polling (the game menu
+; makes its thumbnail with the menu up), is not lost.
 
         XDEF    ms_handler
         XDEF    ms_x
         XDEF    ms_y
         XDEF    ms_bt
+        XDEF    ms_hit
         XDEF    ms_old
 
         TEXT
@@ -35,6 +40,10 @@ ms_handler:
         beq.s   .noright
         addq.w  #2,d1
 .noright:
+        move.w  ms_bt,d0                ; the buttons that went down
+        not.w   d0
+        and.w   d1,d0
+        or.w    d0,ms_hit
         move.w  d1,ms_bt
 
         move.b  1(a0),d0
@@ -70,6 +79,7 @@ ms_handler:
 ms_x:   ds.w    1
 ms_y:   ds.w    1
 ms_bt:  ds.w    1
+ms_hit: ds.w    1
 ms_old: ds.l    1
 
         END

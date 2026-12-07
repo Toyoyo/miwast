@@ -154,26 +154,27 @@ typedef struct ui {
     int  click, rclick;         /* a button went down */
 } ui;
 
-static int g_ui_buttons, g_ui_mx = -1, g_ui_my = -1;
+static int g_ui_mx = -1, g_ui_my = -1;
 
+/* From now on: a button already down, or pressed before, does nothing. */
 static void ui_reset(void)
 {
-    g_ui_buttons = gfx_mouse_buttons();
+    (void)gfx_mouse_presses();
     gfx_mouse_pos(&g_ui_mx, &g_ui_my);
 }
 
-/* The next thing the player did; waits a VBL at a time for it. */
+/* The next thing the player did; waits a VBL at a time for it. A click is
+ * a button going down, kept by the mouse's interrupt until it is taken
+ * here: one made while a screen was still being made counts. */
 static void ui_wait(ui *u)
 {
     for (;;) {
-        int b, pressed;
+        int pressed;
 
         u->key = read_key();
         u->c = (int)(u->key & 0xFF);
         u->sc = (int)((u->key >> 16) & 0xFF);
-        b = gfx_mouse_buttons();
-        pressed = b & ~g_ui_buttons;
-        g_ui_buttons = b;
+        pressed = gfx_mouse_presses();
         u->click = pressed & 1;
         u->rclick = (pressed & 2) != 0;
         gfx_mouse_pos(&u->mx, &u->my);
@@ -923,9 +924,11 @@ int menu_run(save_rec *cur, save_rec *loaded, int *slot)
     draw_game_menu(sel);
     /* The flip left that frame in the back screen, untouched until the
      * menu is drawn again: the thumbnail is made from it now, the menu
-     * already up, rather than before (~95ms). */
-    gfx_thumb(gfx_back(), cur->thumb);
+     * already up, rather than before. It takes ~0.4s at 8MHz, and a click
+     * in it is not lost: the input is reset first, and ui_wait has the
+     * press from the mouse's interrupt. */
     ui_reset();
+    gfx_thumb(gfx_back(), cur->thumb);
 
     while (result < 0) {
         int act = -1, redraw = 0;

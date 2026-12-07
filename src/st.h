@@ -64,6 +64,7 @@ s32   pak_max_size(const char *prefix);     /* largest entry with prefix */
 int   gfx_init(void);
 void  gfx_shutdown(void);
 int   gfx_mouse_buttons(void);              /* bit 0 left, bit 1 right */
+int   gfx_mouse_presses(void);              /* went down since last asked */
 void  gfx_mouse_pos(int *x, int *y);
 void  gfx_pointer(int on);                  /* the mouse pointer, for menus */
 int   gfx_vbl_hook(void (*f)(void));        /* f at each VBL, or NULL */
