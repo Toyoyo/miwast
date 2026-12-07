@@ -821,35 +821,40 @@ void gfx_box(u8 *scr, int x0, int y0, int x1, int y1)
 /* A save's thumbnail: the stage at a quarter of its size, 160x90. Each
  * 4x4 block's count of black pixels, its grey, is dithered again through
  * a 4x4 Bayer matrix: a plain majority vote turned every mid-grey of the
- * Atkinson-dithered backdrops black. */
+ * Atkinson-dithered backdrops black.
+ *
+ * It is made as the game menu opens, and counting nibble by nibble took
+ * 225ms of the menu's 250 (Hatari, 2MB STE). A byte's two counts come from
+ * one table here, the high nibble's in the high byte, so a block's four
+ * rows add up in one u16 each. The table is on the stack for the call. */
 void gfx_thumb(const u8 *stage, u8 *out)
 {
     static const u8 bits[16] = { 0, 1, 1, 2, 1, 2, 2, 3,
                                  1, 2, 2, 3, 2, 3, 3, 4 };
     static const u8 bayer4[4][4] = { { 0, 8, 2, 10 }, { 12, 4, 14, 6 },
                                      { 3, 11, 1, 9 }, { 15, 7, 13, 5 } };
-    int ty, tx, r;
+    u16 cnt[256];
+    int ty, tx, b;
 
+    for (b = 0; b < 256; b++)
+        cnt[b] = (u16)(bits[b >> 4] << 8 | bits[b & 15]);
     for (ty = 0; ty < THUMB_H; ty++) {
-        const u8 *row = stage + (u32)ty * 4 * LINE_BYTES;
-        for (tx = 0; tx < THUMB_W / 8; tx++) {
+        const u8 *p = stage + (u32)ty * 4 * LINE_BYTES;
+        const u8 *t = bayer4[ty & 3];
+        for (tx = 0; tx < THUMB_W / 8; tx++, p += 4) {
             u8 o = 0;
-            int b;
             for (b = 0; b < 4; b++) {
-                int hi = 0, lo = 0;
-                for (r = 0; r < 4; r++) {
-                    u8 v = row[r * LINE_BYTES + tx * 4 + b];
-                    hi += bits[v >> 4];
-                    lo += bits[v & 15];
-                }
-                {
-                    const u8 *t = bayer4[ty & 3];
-                    int px = (tx * 8 + b * 2) & 3;
-                    o = (u8)((o << 2) | (hi > t[px] ? 2 : 0) |
-                             (lo > t[px + 1] ? 1 : 0));
-                }
+                /* A block is 4 pixels wide: its first column's Bayer
+                 * entry is 0 or 2 by the byte, as tx * 8 is a multiple
+                 * of 4. */
+                const u8 *tb = t + (b & 1) * 2;
+                u16 s = cnt[p[b]] + cnt[p[b + LINE_BYTES]] +
+                        cnt[p[b + 2 * LINE_BYTES]] +
+                        cnt[p[b + 3 * LINE_BYTES]];
+                o = (u8)((o << 2) | ((s >> 8) > tb[0] ? 2 : 0) |
+                         ((s & 0xFF) > tb[1] ? 1 : 0));
             }
-            out[ty * (THUMB_W / 8) + tx] = o;
+            *out++ = o;
         }
     }
 }

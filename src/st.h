@@ -166,7 +166,7 @@ typedef struct save_rec {
 #define MENU_LOAD   1               /* *loaded, slot *slot, is to be loaded */
 #define MENU_QUIT   2
 #define MENU_RESTART 3              /* a new game, from the top */
-int   menu_run(const save_rec *cur, save_rec *loaded, int *slot);
+int   menu_run(save_rec *cur, save_rec *loaded, int *slot);
 int   save_put(int slot, const save_rec *cur);
 void  save_get(int slot, save_rec *r);
 /* vm.c: a slot's rollback log, in a file of its own. */

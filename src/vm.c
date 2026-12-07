@@ -2260,7 +2260,8 @@ static void scroll_step(void)
 
 /* Fill in a save of the position at `here`: the checkpoint at or before
  * it, which a load re-runs, and what the slot shows -- the line, or the
- * chapter, and the picture on the screen. */
+ * chapter. Not the picture: that is gfx_thumb's, from the screen, which
+ * the game menu leaves until it is up (menu_run). */
 static void make_save(save_rec *s, int who, const u8 *text, u32 here)
 {
     int cp = cp_at_or_before(log_cur() ? log_cur()->pc : here);
@@ -2292,7 +2293,6 @@ static void make_save(save_rec *s, int who, const u8 *text, u32 here)
         s->text[n++] = c;
     }
     s->text[n] = 0;
-    gfx_thumb(gfx_front(), s->thumb);
 }
 
 /* A slot's rollback log: MIWAnn.LOG beside MIWA.SAV, so that the slots and
@@ -2872,6 +2872,7 @@ static int choice(const u16 *a, u32 here)
                 save_rec *s = malloc(sizeof(save_rec));
                 if (s) {
                     make_save(s, who, cap, here);
+                    gfx_thumb(gfx_front(), s->thumb);
                     if (save_put(-t - 300, s))
                         path_note("save", -t - 300);
                     free(s);

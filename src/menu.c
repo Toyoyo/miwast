@@ -196,24 +196,56 @@ static int is_ok(const ui *u)
     return u->c == '\r' || u->c == ' ';
 }
 
+/* What a screen selects as it comes up: the item under the pointer, as
+ * Ren'Py focuses on an interaction's first pass (display/core.py:2868,
+ * focus.py:623) -- or, with the pointer over none, `dflt`. Hovering only
+ * selected once the pointer moved, so a menu opened under it showed one
+ * item selected and the pointer on another. */
+static int sel_at_pointer(int (*at)(int x, int y), int dflt)
+{
+    int x, y, i;
+
+    gfx_mouse_pos(&x, &y);
+    i = at(x, y);
+    return i >= 0 ? i : dflt;
+}
+
 /* ---- the confirmation dialog ---- */
 
 #define DLG_X0 112
 #define DLG_X1 528
 
+/* Where the dialog's buttons are, for button_at: set by confirm. */
+static const int g_btn_x[2] = { 232, 344 };     /* Oui, Non: 64px buttons */
+static int g_btn_y;
+
+/* The button under the pointer, or -1. */
+static int button_at(int x, int y)
+{
+    int i;
+    for (i = 0; i < 2; i++)
+        if (inside(x, y, g_btn_x[i], g_btn_y, g_btn_x[i] + 64, g_btn_y + 16))
+            return i;
+    return -1;
+}
+
 /* Yes or no to `q`. The rectangle it covers is put back on both screens
  * afterwards, so whatever it was over need not be redrawn. Oui is
- * selected to begin with; Esc, the right button and N are Non. */
+ * selected to begin with, unless the pointer is on Non; Esc, the right
+ * button and N are Non. */
 static int confirm(const char *q)
 {
     const char *ls[6];
     int ll[6], n = wrap(q, (DLG_X1 - DLG_X0) / 8 - 4, ls, ll, 6);
     int y0 = 140 - n * 5, y1 = y0 + 24 + n * 10 + 32;
-    int by = y1 - 28, sel = 0, i, r = -1;
-    int bx[2] = { 232, 344 };           /* Oui, Non: 64px buttons */
+    int by = y1 - 28, sel, i, r = -1;
+    const int *bx = g_btn_x;
     u32 rect = (u32)(y1 - y0) * LINE_BYTES;
     u8 *saved = malloc(rect);
     ui u;
+
+    g_btn_y = by;
+    sel = sel_at_pointer(button_at, 0);
 
     /* The pointer is drawn into the shown screen: off while copying it. */
     gfx_pointer(0);
@@ -254,10 +286,7 @@ static int confirm(const char *q)
             } else if (u.sc == SC_LEFT || u.sc == SC_RIGHT) {
                 sel ^= 1;
             } else if (u.moved || u.click) {
-                int hit = -1;
-                for (i = 0; i < 2; i++)
-                    if (inside(u.mx, u.my, bx[i], by, bx[i] + 64, by + 16))
-                        hit = i;
+                int hit = button_at(u.mx, u.my);
                 if (hit < 0)
                     continue;
                 if (u.click) {
@@ -644,7 +673,8 @@ static int files(int saving, const save_rec *cur, save_rec *loaded,
                  int *slot)
 {
     save_rec *recs = malloc(PER_PAGE * sizeof(save_rec));
-    int sel = 0, redraw = 1, page_changed = 1, result = 0;
+    int sel = sel_at_pointer(slot_at, 0), redraw = 1, page_changed = 1;
+    int result = 0;
     ui u;
 
     if (!recs)
@@ -842,6 +872,16 @@ static void set_speed_bar(int v)
     g_text_cps = v == 200 ? 0 : v;
 }
 
+/* The game menu's row under the pointer, or -1. */
+static int gm_row_at(int x, int y)
+{
+    int i;
+    for (i = 0; i < GM_ITEMS; i++)
+        if (inside(x, y, GM_X0 + 8, ROW_Y0(i), GM_X1 - 8, ROW_Y1(i)))
+            return i;
+    return -1;
+}
+
 static void draw_game_menu(int sel)
 {
     static const int items[GM_ITEMS] = {
@@ -870,14 +910,21 @@ static void draw_game_menu(int sel)
     show();
 }
 
-int menu_run(const save_rec *cur, save_rec *loaded, int *slot)
+/* `cur` is the save of the position the menu was opened at, but for its
+ * thumbnail, which is made here. */
+int menu_run(save_rec *cur, save_rec *loaded, int *slot)
 {
-    int sel = 0, result = -1, cps0 = g_text_cps, lang0 = g_lang;
+    int sel = sel_at_pointer(gm_row_at, 0), result = -1;
+    int cps0 = g_text_cps, lang0 = g_lang;
     ui u;
 
     /* Over the frame the player was looking at. */
     memcpy(gfx_back(), gfx_front(), SCREEN_BYTES);
     draw_game_menu(sel);
+    /* The flip left that frame in the back screen, untouched until the
+     * menu is drawn again: the thumbnail is made from it now, the menu
+     * already up, rather than before (~95ms). */
+    gfx_thumb(gfx_back(), cur->thumb);
     ui_reset();
 
     while (result < 0) {
@@ -900,12 +947,8 @@ int menu_run(const save_rec *cur, save_rec *loaded, int *slot)
             g_lang = u.sc == SC_LEFT ? 0 : MWB_NLANG - 1;
             redraw = 1;
         } else if (u.moved || u.click) {
-            int i;
-            for (i = 0; i < GM_ITEMS; i++)
-                if (inside(u.mx, u.my, GM_X0 + 8, ROW_Y0(i), GM_X1 - 8,
-                           ROW_Y1(i)))
-                    break;
-            if (i < GM_ITEMS) {
+            int i = gm_row_at(u.mx, u.my);
+            if (i >= 0) {
                 if (i != sel) {
                     sel = i;
                     redraw = 1;
