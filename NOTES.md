@@ -457,8 +457,14 @@ all-ones source. `SELFTEST=1` checks 380 placements against `gfx_sprite_cpu`
   pass, `HOP src AND halftone`, `OP XOR`), so a slow step only means a bigger
   next one. Fade = to black, hold, from black. The clock starts before the
   setup (compose + diff, ~100ms), as Ren'Py's starts at the interaction.
-- Moves recompose every frame (~40ms: backdrop copy + blitter sprites).
-  Ren'Py 8.5.3's semantics, which differ from the C89 engine's: without an
+- Moves draw each screen's first frame whole, then only round what moved
+  since that screen's last (`move_redraw`, 2026-12-10). A whole frame was
+  ~45ms at 8MHz with music, 25 of it the backdrop's copy, so ~21fps (the
+  game's first move: 11 frames in 535ms); now 25 frames in 525ms for that
+  one, 16-17 for a character crossing the stage (Hatari, 8MHz). Every
+  frame of 80 moves (1 to 5 sprites) compared against a whole redraw: 0
+  differ. Flipped by `gfx_flip_poll`: with Setscreen the old screen shows
+  a frame more, and a strip's copy outruns the beam. Ren'Py 8.5.3's semantics, which differ from the C89 engine's: without an
   enter/leave factory, new images are not drawn until the end and hidden ones
   vanish at once (`movetransition.py:631-646`); with one, from/to the edge.
 - Click/Space/Return ends one (`core.py:2643`); Ctrl ends it; Up/Down roll

@@ -24,8 +24,9 @@
  * slow step only means the next one jumps further. A fade is two of those
  * through black with the hold between.
  *
- * Moves recompose the stage every frame: the backdrop, then each sprite at
- * its interpolated position, all by the blitter.
+ * Moves draw each screen's first frame whole -- the backdrop, then each
+ * sprite at its interpolated position, all by the blitter -- and then
+ * only round what moved since that screen's last (move_redraw).
  *
  * A click, Space or Return ends a transition at once (core.py:2643, its
  * SayBehavior's dismiss); skipping drops it (displayexports.py:687).
@@ -2017,30 +2018,149 @@ static int move_plan(int kind, mover *m)
     return n;
 }
 
+/* Pixels [x0, x1) x [y0, y1) of the stage; empty when x0 >= x1 or
+ * y0 >= y1. */
+typedef struct rect {
+    int x0, y0, x1, y1;
+} rect;
+
+static int rect_empty(const rect *a)
+{
+    return a->x0 >= a->x1 || a->y0 >= a->y1;
+}
+
+static void rect_add(rect *a, const rect *b)
+{
+    if (rect_empty(b))
+        return;
+    if (rect_empty(a)) {
+        *a = *b;
+        return;
+    }
+    if (b->x0 < a->x0) a->x0 = b->x0;
+    if (b->y0 < a->y0) a->y0 = b->y0;
+    if (b->x1 > a->x1) a->x1 = b->x1;
+    if (b->y1 > a->y1) a->y1 = b->y1;
+}
+
+static int rect_meets(const rect *a, const rect *b)
+{
+    return !rect_empty(a) && !rect_empty(b) && a->x0 < b->x1 &&
+           b->x0 < a->x1 && a->y0 < b->y1 && b->y0 < a->y1;
+}
+
+static int rect_inside(const rect *a, const rect *in)
+{
+    return a->x0 >= in->x0 && a->x1 <= in->x1 &&
+           a->y0 >= in->y0 && a->y1 <= in->y1;
+}
+
+/* What of an image at x, y is on the stage. */
+static rect img_rect(int img, int x, int y)
+{
+    rect r;
+
+    r.x0 = x < 0 ? 0 : x;
+    r.y0 = y < 0 ? 0 : y;
+    r.x1 = x + img_w(img) > MWB_STAGE_W ? MWB_STAGE_W : x + img_w(img);
+    r.y1 = y + img_h(img) > MWB_STAGE_H ? MWB_STAGE_H : y + img_h(img);
+    return r;
+}
+
+/* A move's frame drawn over the one the screen holds, its movers at
+ * ox, oy then: the backdrop put back only round the movers that moved,
+ * where they were and where they are, and the movers there drawn again.
+ * One that only overlaps the area widens it to the whole of it, so each
+ * is drawn whole, and nothing outside the area is touched -- in whole
+ * words: the copy is. A move's frame was ~45ms redrawn whole at 8MHz,
+ * 25 of them the backdrop's copy, and is mostly much less of it: one
+ * character gliding is a strip as wide as the sprite and its step. */
+static void move_redraw(u8 *scr, const mover *m, int n,
+                        const s16 *ox, const s16 *oy,
+                        const s16 *px, const s16 *py)
+{
+    rect d, r;
+    int i, grown;
+
+    d.x0 = d.y0 = d.x1 = d.y1 = 0;
+    for (i = 0; i < n; i++)
+        if (ox[i] != px[i] || oy[i] != py[i]) {
+            r = img_rect(m[i].img, ox[i], oy[i]);
+            rect_add(&d, &r);
+            r = img_rect(m[i].img, px[i], py[i]);
+            rect_add(&d, &r);
+        }
+    if (rect_empty(&d))
+        return;
+    do {
+        grown = 0;
+        d.x0 &= ~15;
+        d.x1 = (d.x1 + 15) & ~15;
+        for (i = 0; i < n; i++) {
+            r = img_rect(m[i].img, px[i], py[i]);
+            if (rect_meets(&r, &d) && !rect_inside(&r, &d)) {
+                rect_add(&d, &r);
+                grown = 1;
+            }
+        }
+    } while (grown);
+    if (g_st.bg < 0)
+        gfx_rect(scr, d.x0, d.y0, d.x1, d.y1, BLT_OP_ONE);
+    else
+        gfx_copy_rect(scr, g_bgbuf, d.x0, d.y0, d.x1, d.y1);
+    for (i = 0; i < n; i++) {
+        r = img_rect(m[i].img, px[i], py[i]);
+        if (rect_meets(&r, &d))
+            draw_sprite(scr, m[i].img, px[i], py[i]);
+    }
+}
+
+static void no_poll(void)
+{
+}
+
+/* Each screen's first frame is drawn whole (with the backdrop loaded and
+ * the text cleared), the next ones over it by move_redraw. Flipped by
+ * gfx_flip_poll: with gfx_flip's Setscreen the screen just left is still
+ * shown a frame more, and a strip's copy, unlike the whole stage's, runs
+ * ahead of the beam -- the glider would blink out. */
 static int move(int kind, u32 ms, u32 here)
 {
     mover m[2 * MAX_SLOTS];
+    s16 px[2 * MAX_SLOTS], py[2 * MAX_SLOTS];
+    s16 sx[2][2 * MAX_SLOTS], sy[2][2 * MAX_SLOTS];  /* each screen's */
+    int drawn[2];
     int n = move_plan(kind, m);
     u32 t0 = now_ms();
 
+    drawn[0] = drawn[1] = 0;
     for (;;) {
         u32 t = now_ms() - t0;
         u8 *scr = gfx_back();
+        int b = gfx_back_index();
         int i, r = trans_input(here);
 
         if (r != IN_NONE)
             return r;
         if (t >= ms)
             return IN_NONE;
-        draw_bg(&g_st, scr);
-        for (i = 0; i < n; i++)
-            draw_sprite(scr, m[i].img,
-                        m[i].x0 + (int)((s32)(m[i].x1 - m[i].x0) *
-                                        (s32)t / (s32)ms),
-                        m[i].y0 + (int)((s32)(m[i].y1 - m[i].y0) *
-                                        (s32)t / (s32)ms));
-        gfx_text_clear(scr);
-        gfx_flip();
+        for (i = 0; i < n; i++) {
+            px[i] = (s16)(m[i].x0 + (int)((s32)(m[i].x1 - m[i].x0) *
+                                          (s32)t / (s32)ms));
+            py[i] = (s16)(m[i].y0 + (int)((s32)(m[i].y1 - m[i].y0) *
+                                          (s32)t / (s32)ms));
+        }
+        if (!drawn[b]) {
+            draw_bg(&g_st, scr);
+            for (i = 0; i < n; i++)
+                draw_sprite(scr, m[i].img, px[i], py[i]);
+            gfx_text_clear(scr);
+            drawn[b] = 1;
+        } else
+            move_redraw(scr, m, n, sx[b], sy[b], px, py);
+        memcpy(sx[b], px, sizeof(px));
+        memcpy(sy[b], py, sizeof(py));
+        gfx_flip_poll(no_poll);
     }
 }
 
