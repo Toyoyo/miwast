@@ -455,8 +455,13 @@ all-ones source. `SELFTEST=1` checks 380 placements against `gfx_sprite_cpu`
 - Dissolve/fade: `g_diff` = from XOR to, once; each step XORs in the part whose
   16x16 Bayer threshold the clock has passed since that screen was drawn (one
   pass, `HOP src AND halftone`, `OP XOR`), so a slow step only means a bigger
-  next one. Fade = to black, hold, from black. The clock starts before the
-  setup (compose + diff, ~100ms), as Ren'Py's starts at the interaction.
+  next one. Fade = to black, hold, from black. The clock starts after the
+  setup (compose -- the images read from the disk -- and diff), less a
+  frame (`trans_clock`), as Ren'Py's starts at the end of the first frame
+  drawn, less a frame (`core.py:2837-2852`). Until 2026-12-10 it started
+  before the setup (read as "Ren'Py's starts at the interaction", wrongly):
+  in Hatari that cost a dissolve 30-85ms (8MHz), but the user saw it from
+  a slow SatanDisk, where the loads eat much more of a 500ms dissolve.
 - Moves draw each screen's first frame whole, then only round what moved
   since that screen's last (`move_redraw`, 2026-12-10). A whole frame was
   ~45ms at 8MHz with music, 25 of it the backdrop's copy, so ~21fps (the
@@ -464,15 +469,17 @@ all-ones source. `SELFTEST=1` checks 380 placements against `gfx_sprite_cpu`
   one, 16-17 for a character crossing the stage (Hatari, 8MHz). Every
   frame of 80 moves (1 to 5 sprites) compared against a whole redraw: 0
   differ. Flipped by `gfx_flip_poll`: with Setscreen the old screen shows
-  a frame more, and a strip's copy outruns the beam. Ren'Py 8.5.3's semantics, which differ from the C89 engine's: without an
-  enter/leave factory, new images are not drawn until the end and hidden ones
+  a frame more, and a strip's copy outruns the beam. Ren'Py 8.5.3's
+  semantics, which differ from the C89 engine's: without an enter/leave
+  factory, new images are not drawn until the end and hidden ones
   vanish at once (`movetransition.py:631-646`); with one, from/to the edge.
 - Click/Space/Return ends one (`core.py:2643`); Ctrl ends it; Up/Down roll
   back/forward from it (as from a timed pause); Esc ends it and opens the
   menu at the next interaction. Skipping drops them (a dropped one is a
   `with None`).
 - Measured over the full autoplay: dissolve 686ms average before the clock
-  fix (500 nominal), fade 1353 (1000), move 560 (500).
+  was started before the setup (500 nominal), fade 1353 (1000), move 560
+  (500) -- the setup counted again since 2026-12-10, as in Ren'Py.
 
 ### Languages
 

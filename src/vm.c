@@ -1890,10 +1890,8 @@ static int trans_input(u32 here)
 }
 
 /* Both screens' stages hold `from`; g_diff holds from XOR to. Step the
- * halftone from 0 to 256 over `ms` from t0 -- taken before the setup, so
- * the setup's ~100ms is part of the transition's time, as a slow first
- * frame is in Ren'Py, and not added to it. Returns IN_NONE with the shown
- * screen exactly `to`. */
+ * halftone from 0 to 256 over `ms` from t0 (trans_clock: after the
+ * setup). Returns IN_NONE with the shown screen exactly `to`. */
 static int xfade(u32 t0, u32 ms, u32 here)
 {
     int lev[2] = { 0, 0 };
@@ -2164,26 +2162,39 @@ static int move(int kind, u32 ms, u32 here)
     }
 }
 
+/* A transition's clock, read once its setup is done: one frame before
+ * now, as Ren'Py starts it at the end of the first frame drawn, less a
+ * frame's duration (core.py:2837-2852: interact_time = max(frame_time,
+ * get_time() - frame_duration)). That first frame is where its images
+ * are loaded, so a slow load lengthens the transition rather than eating
+ * into it: a backdrop and a sprite or two read from a slow disk took most
+ * of a 500ms dissolve when the clock started before them. */
+#define FRAME_MS 14                 /* a VBL at 71Hz */
+
+static u32 trans_clock(void)
+{
+    return now_ms() - FRAME_MS;
+}
+
 /* A dissolve or a fade (a: MWB_WITH's words) from the baseline to what is
- * in g_stage, its clock from t0. Returns as xfade does; *exact is whether
- * the shown screen was left holding g_stage exactly. */
-static int stage_fade(const u16 *a, u32 here, u32 t0, int *exact)
+ * in g_stage (composed, its images loaded). Returns as xfade does; *exact
+ * is whether the shown screen was left holding g_stage exactly. */
+static int stage_fade(const u16 *a, u32 here, int *exact)
 {
     int r = IN_NONE;
-    u32 t1 = t0;
 
     *exact = 0;
     if (a[0] == MWB_T_DISSOLVE) {
         baseline_on_screens();
         gfx_blit_stage(g_diff, gfx_front(), BLT_HOP_SRC, BLT_OP_S, NULL);
         gfx_blit_stage(g_diff, g_stage, BLT_HOP_SRC, BLT_OP_S_XOR_D, NULL);
-        r = xfade(t1, a[1], here);
+        r = xfade(trans_clock(), a[1], here);
         *exact = r == IN_NONE;
     } else if (a[0] == MWB_T_FADE) {
         /* Fade(out, hold, in): to black, black, then the new scene. */
         baseline_on_screens();
         gfx_blit_stage(g_diff, gfx_front(), BLT_HOP_SRC, BLT_OP_NOTS, NULL);
-        r = xfade(t1, a[1], here);
+        r = xfade(trans_clock(), a[1], here);
         if (r != IN_NONE)
             return r;
         gfx_fill_stage(gfx_back(), 0xFF);
@@ -2191,9 +2202,8 @@ static int stage_fade(const u16 *a, u32 here, u32 t0, int *exact)
         r = hold(a[2], here);
         if (r != IN_NONE)
             return r;
-        t1 = now_ms();
         gfx_blit_stage(g_diff, g_stage, BLT_HOP_SRC, BLT_OP_NOTS, NULL);
-        r = xfade(t1, a[3], here);
+        r = xfade(trans_clock(), a[3], here);
         *exact = r == IN_NONE;
     }
     return r;
@@ -2221,7 +2231,7 @@ static int transition(const u16 *a, u32 here)
     switch (kind) {
     case MWB_T_DISSOLVE:
     case MWB_T_FADE:
-        r = stage_fade(a, here, t0, &exact);
+        r = stage_fade(a, here, &exact);
         break;
 
     case MWB_T_MOVE:
@@ -2309,7 +2319,7 @@ static int rhythm(const u16 *a, u32 here)
         rhythm_first(g_stage);
         g_stage_dirty = 1;
         r = a[4] == MWB_T_NONE || skipping() ? IN_NONE :
-            stage_fade(a + 4, here, now_ms(), &exact);
+            stage_fade(a + 4, here, &exact);
         /* Esc during the fade is the game's, not the menu's. */
         g_menu_pending = 0;
         (void)r;
