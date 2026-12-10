@@ -2629,6 +2629,27 @@ static void new_game(void)
     music_sync(g_st.music);
 }
 
+/* The frame game_menu kept, back on both screens: g_stage's stage and the
+ * text strip copied from g_diff, not drawn again; `n` characters of the
+ * line were shown. Drawn again (frame_n), the strip was seen to flicker
+ * (2026-12-10) -- most likely the other screen, left to the typewriter
+ * with none of the line, cleared and redrawn whole while Setscreen still
+ * showed it (see gfx_flip_poll). Both now hold what was shown, and typing
+ * goes on from there into either. */
+static void put_back_frame(int n)
+{
+    int i;
+
+    for (i = 0; i < 2; i++) {
+        stage_to_back();
+        memcpy(gfx_back() + STAGE_BYTES, g_diff, SCREEN_BYTES - STAGE_BYTES);
+        gfx_flip_poll(no_poll);
+    }
+    g_type.shown[0] = g_type.shown[1] = n;
+    g_prev = g_st;
+    g_prev_gen = g_stage_gen;
+}
+
 /* Esc at an interaction. Returns IN_QUIT, IN_ROLLED after a load, a
  * restart or a change of language at a say or a menu, or IN_NONE with the
  * frame put back -- by the caller, at a menu. */
@@ -2636,7 +2657,7 @@ static int game_menu(int who, const u8 *text, u32 here, int choice)
 {
     save_rec *cur = malloc(sizeof(save_rec));
     save_rec *ld = malloc(sizeof(save_rec));
-    int r = IN_NONE, m, lang0 = g_lang, slot = 0;
+    int r = IN_NONE, m, lang0 = g_lang, slot = 0, kept, shown;
 
     if (!cur || !ld) {
         free(cur);
@@ -2646,6 +2667,17 @@ static int game_menu(int who, const u8 *text, u32 here, int choice)
     trace("menu: open, %ld free", (long)Malloc(-1L));
     make_save(cur, who, text, here);
     trace("menu: save made");
+    /* The frame shown, to be put back as it was: its stage is g_stage's
+     * unless something was drawn over it (a centered box), and its text
+     * strip is kept in g_diff, free at an interaction. How much of the
+     * line it shows is read now: the menu's flips change which screen
+     * is shown. */
+    shown = g_type.shown[gfx_back_index() ^ 1];
+    if (shown < 0)
+        shown = 0;
+    kept = g_screen_gen[gfx_back_index() ^ 1] == g_stage_gen;
+    if (kept)
+        memcpy(g_diff, gfx_front() + STAGE_BYTES, SCREEN_BYTES - STAGE_BYTES);
     m = menu_run(cur, ld, &slot);
     trace("menu: %d", m);
     forget_screens();
@@ -2685,11 +2717,12 @@ static int game_menu(int who, const u8 *text, u32 here, int choice)
         if (g_st.title != NO_STR)
             g_stage_dirty = 1;
         frame(who, text);
+    } else if (kept) {
+        put_back_frame(shown);
     } else if (g_type.on) {
         /* Back as it was: as much of the line as had been shown. */
-        int n = g_type.shown[gfx_back_index() ^ 1];
-        frame_n(who, text, n < 0 ? 0 : n);
-        g_type.shown[gfx_back_index() ^ 1] = n < 0 ? 0 : n;
+        frame_n(who, text, shown);
+        g_type.shown[gfx_back_index() ^ 1] = shown;
         g_type.shown[gfx_back_index()] = -1;
     } else {
         frame(who, text);

@@ -469,7 +469,8 @@ all-ones source. `SELFTEST=1` checks 380 placements against `gfx_sprite_cpu`
   one, 16-17 for a character crossing the stage (Hatari, 8MHz). Every
   frame of 80 moves (1 to 5 sprites) compared against a whole redraw: 0
   differ. Flipped by `gfx_flip_poll`: with Setscreen the old screen shows
-  a frame more, and a strip's copy outruns the beam. Ren'Py 8.5.3's
+  a frame more, and a strip's copy outruns the beam. No flicker seen by
+  the user, in Hatari or on the real STE. Ren'Py 8.5.3's
   semantics, which differ from the C89 engine's: without an enter/leave
   factory, new images are not drawn until the end and hidden ones
   vanish at once (`movetransition.py:631-646`); with one, from/to the edge.
@@ -586,6 +587,14 @@ staging edits -- positions, transitions, music, art, English -- keep saves;
 adding, removing or rewording a French line drops them (verified both ways in
 Hatari, 2026-11-12). Another signature's file reads as empty and is
 recreated on save.
+Closing the game menu puts the frame back as it was (`put_back_frame`,
+2026-12-10): the stage from `g_stage`, the text strip (3,200 bytes) copied
+into `g_diff` as the menu opened -- free at an interaction -- on both
+screens, typing going on from the characters shown. It used to redraw the
+strip glyph by glyph, and the text flickered (seen by the user); a centered
+box, drawn over the stage, and a change of language still redraw. Hatari:
+the frame after the menu is the one before it, and a line typing when Esc
+came finished after.
 The preferences are one record after the 30 slots (`PR`, cps, language), apart from any
 save as in Ren'Py; a file from before it just ends early and the default
 stands.
