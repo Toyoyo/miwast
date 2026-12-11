@@ -584,15 +584,31 @@ static unsigned long score_hash(const char *path)
 
 /* How long a SNDH conversion plays, in ms. The tracks were converted to
  * 4-bit ADPCM, two samples a byte, at the STE's 12.5kHz (the init's
- * `move.b #$81,$ff8921`: mono, 12517Hz, i.e. 8010613/640), and the init
- * stores the data's length with `move.l #len,8(a6)` (2D7C len 0008): all
- * nine tracks come out within 30ms of their .wav. A tune without that
- * falls back on the TIME tag, whole seconds rounded up. */
+ * `move.b #$81,$ff8921`: mono, 12517Hz, i.e. 8010613/640), and the
+ * player's reset routine stores the data's length: all nine tracks come
+ * out within 30ms of their .wav. Only our converter's player
+ * (audioconv/sndh_stream.s) is taken, known by that whole routine, as
+ * the ST's play_once (src/music.c) knows it:
+ *
+ *     41fa dddd            lea     data(pc),a0
+ *     2d48 0004            move.l  a0,4(a6)
+ *     426e 000c            clr.w   12(a6)
+ *     426e 000e            clr.w   14(a6)
+ *     2d7c llll llll 0008  move.l  #len,8(a6)
+ *
+ * with the data running to the file's end (data + len = size). Any other
+ * SNDH falls back on the TIME tag, whole seconds rounded up. */
 static unsigned long snd_ms(const mr_stmt *st, const char *snd)
 {
+    static const unsigned char reset[24] = {
+        0x41, 0xFA, 0, 0, 0x2D, 0x48, 0x00, 0x04,
+        0x42, 0x6E, 0x00, 0x0C, 0x42, 0x6E, 0x00, 0x0E,
+        0x2D, 0x7C, 0, 0, 0, 0, 0x00, 0x08
+    };
     char full[1024];
     unsigned char b[1024];
-    size_t n, i;
+    size_t n, i, k;
+    long size;
     FILE *f;
 
     snprintf(full, sizeof(full), "%s/%s", g_dir, snd);
@@ -600,15 +616,27 @@ static unsigned long snd_ms(const mr_stmt *st, const char *snd)
     if (!f)
         return 0;
     n = fread(b, 1, sizeof(b), f);
+    size = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
     fclose(f);
-    for (i = 0; i + 8 <= n; i += 2)
-        if (b[i] == 0x2D && b[i + 1] == 0x7C && b[i + 6] == 0 &&
-            b[i + 7] == 8) {
-            unsigned long len = (unsigned long)b[i + 2] << 24 |
-                                (unsigned long)b[i + 3] << 16 |
-                                (unsigned long)b[i + 4] << 8 | b[i + 5];
-            return (unsigned long)(len * 2 * 1000.0 * 640 / 8010613 + 0.5);
-        }
+    for (i = 0; i + 24 <= n; i += 2) {
+        unsigned long len;
+        long data;
+
+        for (k = 0; k < 24; k++)
+            if ((k < 2 || k > 3) && (k < 18 || k > 21) &&
+                b[i + k] != reset[k])
+                break;
+        if (k < 24)
+            continue;
+        data = (long)i + 2 + (short)(b[i + 2] << 8 | b[i + 3]);
+        len = (unsigned long)b[i + 18] << 24 |
+              (unsigned long)b[i + 19] << 16 |
+              (unsigned long)b[i + 20] << 8 | b[i + 21];
+        if (len == 0 || data <= 0 || size < 0 ||
+            (unsigned long)data + len != (unsigned long)size)
+            continue;
+        return (unsigned long)(len * 2 * 1000.0 * 640 / 8010613 + 0.5);
+    }
     for (i = 0; i + 6 <= n; i++)
         if (!memcmp(b + i, "TIME", 4)) {
             warn(st, "%s: no data length found, ending it at its TIME tag",

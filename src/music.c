@@ -22,6 +22,8 @@
 #include "st.h"
 #include "sndh.h"
 
+#define ONCE_PAD 4096               /* silence after a tune: play_once */
+
 static u8      *g_buf;              /* the tune loaded, if any */
 static s32      g_bufsize;          /* the longest tune */
 #ifdef MW_RHYTHMTEST
@@ -87,6 +89,8 @@ int music_init(void)
     g_bufsize = pak_max_size("M");
     if (g_bufsize < 0)
         g_bufsize = 0;              /* a pak with no music is fine */
+    else if (g_bufsize)
+        g_bufsize += ONCE_PAD;      /* room for play_once's silence */
     g_bufsize = (g_bufsize + 3) & ~3L;
 #ifdef MW_RHYTHMTEST
     if (g_bufsize) {
@@ -131,14 +135,74 @@ void music_play(int id, u16 flags)
 {
     if ((flags & MWB_MUS_IFCHANGED) && id == g_playing)
         return;
-    if (music_load(id))
+    if (music_load(id, 0))
         music_start(id);
+}
+
+/* The rhythm game's tune plays once: Ren'Py's channel has loop=False
+ * (rhythm_game_displayable.rpy:53, :784). The conversions loop: at the
+ * data's end the player starts it again, its predictor back to 0, and
+ * decodes ~320ms ahead into its DMA ring -- the game's stop, on its
+ * clock at the next frame, came 5-20ms into the song's start, cut off
+ * mid-attack: a pop. So the data is followed by ONCE_PAD bytes of
+ * silence and the player's length takes them in: the stop lands in the
+ * silence, the restart ~330ms past it. Each $08 byte is codes 0 and 8,
+ * +step/8 then -step/8, the step falling to its least, whose eighth is
+ * 0: the level holds (all nine tunes end at step 0, level 0: they stay
+ * there).
+ *
+ * Only our converter's tunes (audioconv/sndh_stream.s) are touched,
+ * known by the player's whole reset routine, as mwc's snd_ms knows them:
+ *
+ *     41fa dddd            lea     data(pc),a0
+ *     2d48 0004            move.l  a0,4(a6)
+ *     426e 000c            clr.w   12(a6)
+ *     426e 000e            clr.w   14(a6)
+ *     2d7c llll llll 0008  move.l  #len,8(a6)
+ *
+ * with the data running to the file's end (data + len = size). Any other
+ * SNDH loops on, stopped at its TIME tag's end. */
+static void play_once(const char *name, s32 size)
+{
+    static const u8 reset[24] = {
+        0x41, 0xFA, 0, 0, 0x2D, 0x48, 0x00, 0x04,
+        0x42, 0x6E, 0x00, 0x0C, 0x42, 0x6E, 0x00, 0x0E,
+        0x2D, 0x7C, 0, 0, 0, 0, 0x00, 0x08
+    };
+    u8 *b = g_buf;
+    s32 i;
+    int k;
+
+    for (i = 0; i + 24 <= size && i < 1024; i += 2) {
+        u32 len;
+        s32 data;
+
+        for (k = 0; k < 24; k++)
+            if ((k < 2 || k > 3) && (k < 18 || k > 21) &&
+                b[i + k] != reset[k])
+                break;
+        if (k < 24)
+            continue;
+        data = i + 2 + (s16)((b[i + 2] << 8) | b[i + 3]);
+        len = ((u32)b[i + 18] << 24) | ((u32)b[i + 19] << 16) |
+              ((u32)b[i + 20] << 8) | b[i + 21];
+        if (len == 0 || data <= 0 || (u32)data + len != (u32)size)
+            continue;
+        memset(b + size, 0x08, ONCE_PAD);
+        len += ONCE_PAD;
+        b[i + 18] = (u8)(len >> 24);
+        b[i + 19] = (u8)(len >> 16);
+        b[i + 20] = (u8)(len >> 8);
+        b[i + 21] = (u8)len;
+        return;
+    }
+    trace("music: %s is not ours (audioconv), it will loop", name);
 }
 
 /* music_play's two halves, for a caller that times the start (rtest.c):
  * the load stops what plays and reads the tune, 1MB or more; the start is
- * only the player's init. */
-int music_load(int id)
+ * only the player's init. `once`: the rhythm game's, see play_once. */
+int music_load(int id, int once)
 {
     char name[16];
     s32 size;
@@ -146,14 +210,14 @@ int music_load(int id)
     music_stop();
     sprintf(name, "M%02d.SND", id);
     size = pak_size(name);
-    if (size <= 0 || size > g_bufsize) {
+    if (size <= 0 || size + ONCE_PAD > g_bufsize) {
         trace("music: no %s", name);
         return 0;
     }
 #ifdef MW_RHYTHMTEST
     g_buf = g_own;
 #else
-    g_buf = arena_cede(((u32)size + 3) & ~3UL);
+    g_buf = arena_cede(((u32)size + (once ? ONCE_PAD : 0) + 3) & ~3UL);
 #endif
     if (!g_buf) {
         trace("music: no room for %s", name);
@@ -171,6 +235,8 @@ int music_load(int id)
         music_stop();
         return 0;
     }
+    if (once)
+        play_once(name, size);
     return 1;
 }
 

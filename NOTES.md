@@ -660,7 +660,8 @@ the .rpyc is not used).
 - **Compiler**: the beatmap is read at build time into `R<nn>.BTM` beside
   the script (stride taken, tracks or the C version's PRNG, mwb.h
   "beatmaps"), packed like the .MWT. Its header has the tune's end: the
-  SNDH conversions play on into noise past it, so the ST stops them there,
+  SNDH conversions loop (the start again, not noise: see "A pop at the
+  song's end" below), so the ST stops them there,
   read from the player's `move.l #len,8(a6)` (all nine within 30ms of
   `wav/`). The notes are ordinary sprites plus 1.25x copies (`_x125` art);
   mkart makes the notes' art black discs with white arrows (a dither lost
@@ -705,6 +706,27 @@ the .rpyc is not used).
   (the DMA restart); English strings, the mouse and clicks on the lanes
   work. The HUD in the strip is the user's choice to keep. RHYTHMTEST and
   RHYTHMBOT stay in the Makefile.
+- **A pop at the song's end** (2026-12-11, Hatari, Chichi no Koe). The
+  conversions loop: at the data's end the player starts it again
+  (predictor and step back to 0), ~320ms ahead in its DMA ring. The ST
+  stops on its clock at the next frame, 5-20ms past the end (the player's
+  state at the stop: 66 and 236 samples past), so the song's first attack
+  played and was cut off mid-wave: a burst to 3565 (the tail's level is
+  ~90), the same every run. Not the stop itself (all nine tunes, decoded
+  with their own table, end at level 0), nor the high-score write, nor
+  the ring reused by sprites (cleared: same burst); Hatari's
+  `--trace dmasound,psg_write` showed nothing sounding after the stop.
+  Ren'Py plays the tune once (`loop=False`, rhythm_game_displayable.rpy:53,
+  :784), so `music_load(id, 1)` adds 4KB of silence ($08 bytes) after the
+  data and raises the player's `move.l #len` to take it: the stop lands in
+  ~330ms of silence. After: the last 3.5s peak at 91. Story music
+  (`once` 0) still loops seamlessly. Only audioconv's tunes are padded,
+  and mwc's `snd_ms` only reads their length: both know them by the
+  player's whole reset routine (`lea data(pc)` ... `move.l #len,8(a6)`)
+  with the data running to the file's end, so a standard SNDH is left
+  as it is (looping, ended at its TIME tag). Offline decoder:
+  `scratch/pop/dec.py` (the table's offset moves with the header's
+  length).
 - **In the script, instead of the extras screen** (the user's choice: no
   game-specific menu in the engine, no screen language): chap0 calls
   `start_menu` after the title, a plain menu ("Commencer la lecture." /

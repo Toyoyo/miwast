@@ -2311,7 +2311,7 @@ static int rhythm(const u16 *a, u32 here)
     in.bg = g_bgbuf;
     in.mus = a[0];
     in.work = g_diff;               /* free once the fade into it is over */
-    ok = ok && music_load(a[0]) && rhythm_begin(&in);
+    ok = ok && music_load(a[0], 1) && rhythm_begin(&in);
     if (ok) {
         int r;
         /* Into its first frame: the stage buffer holds it for the

@@ -113,7 +113,7 @@ void  gfx_title(u8 *stage, const u8 *s);
 int   music_init(void);
 s32   music_max(void);              /* the longest tune's bytes */
 void  music_play(int id, u16 flags);
-int   music_load(int id);           /* music_play in two: read, */
+int   music_load(int id, int once); /* music_play in two: read, */
 void  music_start(int id);          /* then start (after a load only) */
 void  music_pause(void);            /* the tune held where it is, */
 void  music_resume(void);           /* and on from there */

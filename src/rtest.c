@@ -209,7 +209,7 @@ void rtest_run(void)
     base = loop(3000, now_ms(), 0);
     trace("rtest: silent count %lu a second", (unsigned long)base);
 
-    if (!music_load(MW_RHYTHMTEST))
+    if (!music_load(MW_RHYTHMTEST, 1))
         fatal("cannot load the track");
     while (Bconstat(2))
         Bconin(2);

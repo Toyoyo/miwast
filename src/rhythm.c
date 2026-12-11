@@ -6,7 +6,8 @@
  * one note lifetime (2s) of notes falling in silence, then the tune, its
  * first onset reaching the hit-zone bar as it starts (.rpy:362-366). The
  * run ends when the tune does, at the end the compiler read from the SNDH
- * (mwb.h, "beatmaps"); the SNDH player is not asked, it plays on past it.
+ * (mwb.h, "beatmaps"); the SNDH player is not asked. Past that end it
+ * plays silence (music.c, play_once), then would start the tune again.
  *
  * A frame puts back, from a layer of backdrop and tracks, only what was
  * drawn over it two frames before, then draws the bar, the notes and the
